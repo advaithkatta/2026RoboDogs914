@@ -1,33 +1,22 @@
 #include <kipr/wombat.h>
 
-/*
-----------------------------------------
-Motor and Sensor Setup
-----------------------------------------
-These define which ports everything is plugged into.
-Change these ONLY if you rewire the robot.
-*/
+// Motor ports
 int right_motor_port = 3;
 int left_motor_port  = 2;
 int pom_motor_port   = 0;
 
-int power = 70;  // default drive speed
+int power = 70;
 
+// Sensors (not used yet but kept for later)
 int color_sensor_port = 0;
-int blackwhite_threshold = 3500;  // will need adjusting at comp
+int blackwhite_threshold = 3500;
 
 // Servo ports
 int arm_servo_port  = 1;
 int claw_servo_port = 0;
 
 
-/*
-----------------------------------------
-Basic Movement Functions
-----------------------------------------
-Simple wrappers so we don’t rewrite motor code everywhere.
-These are blocking (they pause the program while running).
-*/
+// Basic movement functions (blocking)
 
 int turn_right(int power, int time) {
     motor(right_motor_port, -power);
@@ -58,53 +47,38 @@ int backward(int power, int time) {
 }
 
 
-/*
-----------------------------------------
-Backward with Pom Hold (KEY FUNCTION)
-----------------------------------------
-This is the fix for your scraping issue.
-
-Problem:
-- Pom motor is NOT a servo → it won’t hold position
-- Gravity makes it fall while driving backward
-
-Solution:
-- Keep applying upward power MOST of the time
-- Occasionally push it slightly down so it doesn’t drift upward forever
-
-This creates a small “up-down balance” (kind of like a manual PID system)
-*/
+// This version of backward keeps the pom pusher from sagging
+// It mostly pushes upward, with small downward corrections so it doesn’t drift too high
 
 int backward_with_pom_hold(int drive_power, int hold_power, int time) {
-    int step = 50;   // how often we update motors (ms)
+    int step = 50;
     int t;
 
-    // These control the “fluctuation behavior”
-    int up_time   = 4;   // how long we push upward
-    int down_time = 1;   // how often we correct downward
+    int up_time = 4;
+    int down_time = 1;
     int cycle = up_time + down_time;
 
     for (t = 0; t < time; t += step) {
 
-        // Drive backward continuously
+        // Drive backward
         motor(right_motor_port, -drive_power);
         motor(left_motor_port,  -drive_power);
 
-        // Figure out where we are in the up/down cycle
+        // Figure out whether we are in "up" or "down" phase
         int phase = (t / step) % cycle;
 
         if (phase < up_time) {
-            // Most of the time → push upward (hold position)
+            // Hold upward most of the time
             motor(pom_motor_port, hold_power);
         } else {
-            // Short downward pulse → prevents drifting too high
+            // Short downward correction
             motor(pom_motor_port, -hold_power / 2);
         }
 
         msleep(step);
     }
 
-    // Stop ONLY drive motors (leave pom alone if needed)
+    // Stop drive motors only
     motor(right_motor_port, 0);
     motor(left_motor_port,  0);
 
@@ -112,13 +86,7 @@ int backward_with_pom_hold(int drive_power, int hold_power, int time) {
 }
 
 
-/*
-----------------------------------------
-Initial Setup
-----------------------------------------
-Sets starting servo positions before the run begins.
-Think of this as your "reset to known state".
-*/
+// Sets starting servo positions before the run
 
 int inital_setup() {
     enable_servos();
@@ -135,17 +103,10 @@ int inital_setup() {
 }
 
 
-/*
-----------------------------------------
-MAIN PROGRAM
-----------------------------------------
-This is your actual autonomous routine.
-Runs top → bottom exactly once.
-*/
+// Main autonomous routine
 
 int main() {
 
-    // Reset robot to starting configuration
     inital_setup();
 
     enable_servos();
@@ -156,54 +117,34 @@ int main() {
 
     set_servo_position(claw_servo_port, 1200);
 
-    /*
-    ---- Movement sequence ----
-    */
 
-    // Move forward to approach target
+    // Move forward toward target
     forward(70, 1500);
 
-    // Small correction backward
+    // Small adjustment backward
     backward(70, 325);
 
     msleep(300);
-    ao();  // stop everything briefly
+    ao();
 
-
-    /*
-    ---- Pom pusher action ----
-    */
 
     // Lower the pom pusher
     motor(pom_motor_port, 15);
     msleep(2200);
-
-    // Stop pom motor after lowering
     motor(pom_motor_port, 0);
 
 
-    /*
-    ---- Arm adjustment ----
-    */
-
+    // Adjust arm position
     set_servo_position(arm_servo_port, 1500);
     msleep(1000);
 
 
-    /*
-    ---- Critical movement ----
-    This is where scraping used to happen
-    Now we use controlled fluctuation
-    */
-
+    // Move backward while keeping pom pusher from scraping
     backward_with_pom_hold(70, 20, 3400);
 
 
-    /*
-    ---- End of run ----
-    */
-
-    ao();  // make sure everything is off
+    // Stop everything at the end
+    ao();
 
     return 0;
 }

@@ -1,0 +1,345 @@
+#include <kipr/wombat.h>
+
+/*
+========================================
+MOTOR PORTS (X-DRIVE CONFIG)
+========================================
+Top = front motors
+Bottom = back motors
+Left/Right = robot orientation
+*/
+int top_right_motor_port    = 2;
+int top_left_motor_port     = 0;
+int bottom_right_motor_port = 3;
+int bottom_left_motor_port  = 1;
+
+
+/*
+========================================
+SERVO PORTS
+========================================
+*/
+int arm_servo_port  = 0;
+int claw_left_port  = 2;
+int claw_right_port = 3;
+
+
+/*
+========================================
+SENSOR PORTS
+========================================
+*/
+int bump_left  = 0;
+int bump_right = 1;
+
+int color_sensor    = 0;
+int distance_sensor = 1;
+
+
+/*
+========================================
+SERVO POSITIONS (TUNE THESE)
+========================================
+These are your “preset positions” for the arm/claw
+*/
+int arm_start  = 100;
+int arm_pickup = 1975;
+int arm_score  = 1750;
+
+int claw_closed = 500;
+int claw_open   = 900;
+
+
+/*
+========================================
+SPEED CALIBRATION
+========================================
+Used to convert distance → time
+You MUST tune these on your actual robot
+*/
+float forward_speed = 50.0;   // cm/sec
+float strafe_speed  = 40.0;   // cm/sec
+
+
+/*
+========================================
+MOTOR CONTROL
+========================================
+Stops all drive motors
+*/
+void stop_motors() {
+    motor(top_right_motor_port, 0);
+    motor(bottom_right_motor_port, 0);
+    motor(top_left_motor_port, 0);
+    motor(bottom_left_motor_port, 0);
+}
+
+
+/*
+========================================
+DISTANCE-BASED MOVEMENT
+========================================
+We fake distance using time:
+time = distance / speed
+
+IMPORTANT:
+- This is NOT perfectly accurate
+- Works fine for Botball if tuned well
+*/
+
+void forward_distance(int power, float distance_cm) {
+    float time_ms = (distance_cm / forward_speed) * 1000;
+
+    motor(top_right_motor_port, power);
+    motor(bottom_right_motor_port, power);
+    motor(top_left_motor_port, power);
+    motor(bottom_left_motor_port, power);
+
+    msleep((int)time_ms);
+    stop_motors();
+}
+
+void backward_distance(int power, float distance_cm) {
+    float time_ms = (distance_cm / forward_speed) * 1000;
+
+    motor(top_right_motor_port, -power);
+    motor(bottom_right_motor_port, -power);
+    motor(top_left_motor_port, -power);
+    motor(bottom_left_motor_port, -power);
+
+    msleep((int)time_ms);
+    stop_motors();
+}
+
+void strafe_left_distance(int power, float distance_cm) {
+    float time_ms = (distance_cm / strafe_speed) * 1000;
+
+    // X-drive strafing pattern
+    motor(top_right_motor_port, power);
+    motor(bottom_right_motor_port, -power);
+    motor(top_left_motor_port, -power);
+    motor(bottom_left_motor_port, power);
+
+    msleep((int)time_ms);
+    stop_motors();
+}
+
+void strafe_right_distance(int power, float distance_cm) {
+    float time_ms = (distance_cm / strafe_speed) * 1000;
+
+    motor(top_right_motor_port, -power);
+    motor(bottom_right_motor_port, power);
+    motor(top_left_motor_port, power);
+    motor(bottom_left_motor_port, -power);
+
+    msleep((int)time_ms);
+    stop_motors();
+}
+
+void turn_right(int power, int time) {
+    motor(top_right_motor_port, -power);
+    motor(bottom_right_motor_port, -power);
+    motor(top_left_motor_port, power);
+    motor(bottom_left_motor_port, power);
+
+    msleep(time);
+    stop_motors();
+}
+
+
+/*
+========================================
+ARM FUNCTIONS
+========================================
+These move the arm to known positions
+*/
+
+void arm_to_start() {
+    set_servo_position(arm_servo_port, arm_start);
+    msleep(700);
+}
+
+void arm_to_pickup() {
+    set_servo_position(arm_servo_port, arm_pickup);
+    msleep(700);
+}
+
+void arm_to_score() {
+    set_servo_position(arm_servo_port, arm_score);
+    msleep(700);
+}
+
+
+/*
+========================================
+CLAW FUNCTIONS
+========================================
+Controls left and right claws independently
+*/
+
+void claw_left_open() {
+    set_servo_position(claw_left_port, claw_open);
+    msleep(400);
+}
+
+void claw_left_close() {
+    set_servo_position(claw_left_port, claw_closed);
+    msleep(400);
+}
+
+void claw_right_open() {
+    set_servo_position(claw_right_port, claw_open);
+    msleep(400);
+}
+
+void claw_right_close() {
+    set_servo_position(claw_right_port, claw_closed);
+    msleep(400);
+}
+
+/*
+Convenience function → close BOTH claws
+*/
+void claws_close() {
+    claw_left_close();
+    claw_right_close();
+}
+
+
+/*
+========================================
+SETUP
+========================================
+Runs once before autonomous starts
+Puts robot in a known starting state
+*/
+
+void setup() {
+    enable_servos();
+
+    claws_close();
+    arm_to_start();
+
+    printf("Setup Complete\n");
+    msleep(1000);
+}
+
+
+/*
+========================================
+PICKUP SEQUENCE
+========================================
+Approach poms → grab → lift
+*/
+
+void pickup_poms() {
+
+    // Lower arm to pickup position
+    arm_to_pickup();
+    msleep(300);
+
+    // Move into poms
+    forward_distance(50, 20);
+
+    // Slow approach for accuracy
+    forward_distance(20, 5);
+
+    // Grab
+    claws_close();
+    msleep(500);
+
+    // Lift slightly so we don’t drag
+    arm_to_score();
+}
+
+
+/*
+========================================
+DROP SEQUENCE
+========================================
+Move to bins → drop right → shift → drop left
+*/
+
+void drop_poms() {
+
+    arm_to_score();
+
+    // Approach bins
+    forward_distance(40, 10);
+
+    /*
+    Optional: bump alignment
+    Use this if you need precise wall alignment
+    */
+    /*
+    while(digital(bump_right) == 0) {
+        motor(top_right_motor_port, 25);
+        motor(bottom_right_motor_port, 25);
+        motor(top_left_motor_port, 25);
+        motor(bottom_left_motor_port, 25);
+        msleep(10);
+    }
+    stop_motors();
+    */
+
+    // Drop RIGHT side first
+    claw_right_open();
+    msleep(500);
+
+    // Strafe to next bin
+    strafe_left_distance(60, 20);
+
+    // Drop LEFT side
+    claw_left_open();
+    msleep(500);
+}
+
+
+/*
+========================================
+MAIN AUTONOMOUS
+========================================
+This is your full run sequence
+Runs top → bottom once
+*/
+
+int main() {
+
+    // wait_for_light(0);
+    // shut_down_in(119);
+
+    setup();
+
+    /*
+    ---- MOVE TO POMS ----
+    Uncomment when ready
+    */
+    // forward_distance(70, 60);
+
+    /*
+    ---- PICKUP ----
+    */
+    pickup_poms();
+
+    /*
+    ---- GO DOWN RAMP ----
+    */
+    // forward_distance(70, 100);
+
+    /*
+    ---- OPTIONAL TURN ----
+    */
+    // turn_right(60, 800);
+
+    /*
+    ---- MOVE TO BINS ----
+    */
+    // forward_distance(70, 40);
+
+    /*
+    ---- DROP ----
+    */
+    // drop_poms();
+
+    return 0;
+}
